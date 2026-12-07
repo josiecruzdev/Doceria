@@ -1,0 +1,192 @@
+package br.ufpb.doceria;
+
+import java.util.Objects;
+
+public class Doce {
+    private String codigo;
+    private String nome;
+    private double preco;
+    private int quantidadeEstoque;
+
+    public Doce(String codigo, String nome, double preco, int quantidadeEstoque) {
+        this.codigo = codigo;
+        this.nome = nome;
+        this.preco = preco;
+        this.quantidadeEstoque = quantidadeEstoque;
+    }
+
+    public Doce() {
+        this("", "", 0.0, 0);
+    }
+
+    public String getCodigo() { return codigo; }
+    public void setCodigo(String codigo) { this.codigo = codigo; }
+
+    public String getNome() { return nome; }
+    public void setNome(String nome) { this.nome = nome; }
+
+    public double getPreco() { return preco; }
+    public void setPreco(double preco) { this.preco = preco; }
+
+    public int getQuantidadeEstoque() { return quantidadeEstoque; }
+    public void setQuantidadeEstoque(int quantidadeEstoque) { this.quantidadeEstoque = quantidadeEstoque; }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+        Doce outro = (Doce) o;
+        return codigo.equalsIgnoreCase(outro.codigo);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(codigo.toLowerCase());
+    }
+
+    @Override
+    public String toString() {
+        return "Doce [codigo=" + codigo + ", nome=" + nome + ", preco=" + preco
+                + ", estoque=" + quantidadeEstoque + "]";
+    }
+}
+
+
+
+package br.ufpb.doceria;
+
+import java.util.List;
+
+public interface SistemaDoceria {
+    // Estoque
+    void cadastrarDoce(Doce doce) throws DoceJaExisteException;
+    void reabastecerEstoque(String codigoDoce, int quantidade) throws DoceNaoEncontradoException;
+    int consultarEstoque(String codigoDoce) throws DoceNaoEncontradoException;
+
+    // Fornecedores
+    void cadastrarFornecedor(Fornecedor fornecedor) throws FornecedorJaExisteException;
+    List<Fornecedor> pesquisarFornecedoresDoProduto(String produto);
+
+    // Pedidos e entregas
+    Pedido registrarPedido(String nomeCliente, String enderecoEntrega,
+                           String codigoDoce, int quantidade)
+            throws DoceNaoEncontradoException, EstoqueInsuficienteException;
+    void marcarPedidoComoEntregue(int numeroPedido) throws PedidoNaoEncontradoException;
+    List<Pedido> pesquisarPedidosPendentes();
+    double calcularTotalVendas();
+}
+
+
+package br.ufpb.doceria;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class DoceriaLP implements SistemaDoceria {
+    private List<Doce> doces;
+    private List<Fornecedor> fornecedores;
+    private List<Pedido> pedidos;
+    private int proximoNumeroPedido;
+
+    public DoceriaLP() {
+        this.doces = new ArrayList<>();
+        this.fornecedores = new ArrayList<>();
+        this.pedidos = new ArrayList<>();
+        this.proximoNumeroPedido = 1;
+    }
+
+    private Doce buscarDoce(String codigoDoce) throws DoceNaoEncontradoException {
+        for (Doce d : this.doces) {
+            if (d.getCodigo().equalsIgnoreCase(codigoDoce)) {
+                return d;
+            }
+        }
+        throw new DoceNaoEncontradoException("Não existe doce com o código " + codigoDoce);
+    }
+
+    @Override
+    public void cadastrarDoce(Doce doce) throws DoceJaExisteException {
+        if (this.doces.contains(doce)) {
+            throw new DoceJaExisteException("Já existe doce com o código " + doce.getCodigo());
+        }
+        this.doces.add(doce);
+    }
+
+    @Override
+    public void reabastecerEstoque(String codigoDoce, int quantidade) throws DoceNaoEncontradoException {
+        Doce d = buscarDoce(codigoDoce);
+        d.setQuantidadeEstoque(d.getQuantidadeEstoque() + quantidade);
+    }
+
+    @Override
+    public int consultarEstoque(String codigoDoce) throws DoceNaoEncontradoException {
+        return buscarDoce(codigoDoce).getQuantidadeEstoque();
+    }
+
+    @Override
+    public void cadastrarFornecedor(Fornecedor fornecedor) throws FornecedorJaExisteException {
+        if (this.fornecedores.contains(fornecedor)) {
+            throw new FornecedorJaExisteException("Já existe fornecedor com o CNPJ "
+                    + fornecedor.getCnpj());
+        }
+        this.fornecedores.add(fornecedor);
+    }
+
+    @Override
+    public List<Fornecedor> pesquisarFornecedoresDoProduto(String produto) {
+        List<Fornecedor> resultado = new ArrayList<>();
+        for (Fornecedor f : this.fornecedores) {
+            if (f.getProdutoFornecido().equalsIgnoreCase(produto)) {
+                resultado.add(f);
+            }
+        }
+        return resultado;
+    }
+
+    @Override
+    public Pedido registrarPedido(String nomeCliente, String enderecoEntrega,
+                                  String codigoDoce, int quantidade)
+            throws DoceNaoEncontradoException, EstoqueInsuficienteException {
+        Doce d = buscarDoce(codigoDoce);
+        if (d.getQuantidadeEstoque() < quantidade) {
+            throw new EstoqueInsuficienteException("Estoque insuficiente de " + d.getNome()
+                    + ": disponível " + d.getQuantidadeEstoque() + ", pedido " + quantidade);
+        }
+        d.setQuantidadeEstoque(d.getQuantidadeEstoque() - quantidade);
+        Pedido p = new Pedido(this.proximoNumeroPedido, nomeCliente, enderecoEntrega, d, quantidade);
+        this.proximoNumeroPedido++;
+        this.pedidos.add(p);
+        return p;
+    }
+
+    @Override
+    public void marcarPedidoComoEntregue(int numeroPedido) throws PedidoNaoEncontradoException {
+        for (Pedido p : this.pedidos) {
+            if (p.getNumero() == numeroPedido) {
+                p.setEntregue(true);
+                return;
+            }
+        }
+        throw new PedidoNaoEncontradoException("Não existe pedido com o número " + numeroPedido);
+    }
+
+    @Override
+    public List<Pedido> pesquisarPedidosPendentes() {
+        List<Pedido> pendentes = new ArrayList<>();
+        for (Pedido p : this.pedidos) {
+            if (!p.isEntregue()) {
+                pendentes.add(p);
+            }
+        }
+        return pendentes;
+    }
+
+    @Override
+    public double calcularTotalVendas() {
+        double total = 0.0;
+        for (Pedido p : this.pedidos) {
+            total += p.calcularValorTotal();
+        }
+        return total;
+    }
+}
